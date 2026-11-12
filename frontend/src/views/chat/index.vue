@@ -2049,6 +2049,11 @@ onBeforeRouteUpdate((to, from, next) => {
     max-width: 100%;
     min-width: 400px;
 
+    // 移动端竖屏宽度普遍 < 400px，桌面最小宽度会把内容裁掉（同 .main 的 720px 解除逻辑）
+    @media (max-width: 720px) {
+        min-width: 0;
+    }
+
     &.is-embedded {
         max-width: 100%;
         min-width: 100%;
