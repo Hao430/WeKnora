@@ -1791,6 +1791,10 @@ definitions:
     - rbac.invitation_accepted
     - rbac.invitation_declined
     - rbac.invitation_revoked
+    - rbac.join_request_submitted
+    - rbac.join_request_accepted
+    - rbac.join_request_declined
+    - rbac.join_request_withdrawn
     - rbac.invitation_expired
     - vector_store.created
     - vector_store.updated
@@ -1861,6 +1865,10 @@ definitions:
     - AuditActionInvitationAccepted
     - AuditActionInvitationDeclined
     - AuditActionInvitationRevoked
+    - AuditActionJoinRequestSubmitted
+    - AuditActionJoinRequestAccepted
+    - AuditActionJoinRequestDeclined
+    - AuditActionJoinRequestWithdrawn
     - AuditActionInvitationExpired
     - AuditActionVectorStoreCreated
     - AuditActionVectorStoreUpdated
@@ -8034,6 +8042,15 @@ definitions:
       end_at:
         description: End at
         type: integer
+      evidence_handles:
+        description: |-
+          EvidenceHandles records storage references that citation sources of this
+          result expose to the model even though merge scoping kept them out of
+          Content and ImageInfo. The message-scoped file proxy reads them as
+          retrieval evidence (#5069); prompts and UI do not consume them.
+        items:
+          type: string
+        type: array
       id:
         description: ID
         type: string
@@ -9023,6 +9040,13 @@ definitions:
       id:
         description: ID
         type: integer
+      is_public:
+        description: |-
+          IsPublic marks the tenant as discoverable through the public
+          tenant list/search endpoint so logged-in users can submit join
+          requests. Discoverability only — content access still requires an
+          active membership (see spec: 申请加入空间).
+        type: boolean
       memory_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.MemoryConfig'
@@ -14141,6 +14165,16 @@ definitions:
     required:
     - role
     type: object
+  internal_handler.createJoinRequestRequest:
+    properties:
+      message:
+        maxLength: 500
+        type: string
+      tenant_id:
+        type: integer
+    required:
+    - tenant_id
+    type: object
   internal_handler.createTenantRequest:
     properties:
       description:
@@ -14545,6 +14579,11 @@ definitions:
           preserves it.
         maxLength: 512
         type: string
+        x-agent: true
+      is_public:
+        description: Join-request discoverability switch (apply-to-join flow). Omission
+          preserves it.
+        type: boolean
         x-agent: true
       name:
         description: New workspace name; cannot be blank, at most 128 characters.
@@ -29769,6 +29808,106 @@ paths:
       summary: 获取存储引擎状态
       tags:
       - 系统
+  /tenant-join-requests:
+    post:
+      consumes:
+      - application/json
+      description: 登录用户向公开空间提交加入申请（附申请理由）。已是成员、已有 pending 申请或已有 pending 邀请时返回冲突。
+      parameters:
+      - description: 申请请求
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.createJoinRequestRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 提交加入空间申请
+      tags:
+      - 空间申请
+  /tenant-join-requests/{id}:
+    delete:
+      description: 申请人撤回自己的 pending 申请（pending -> withdrawn），撤回后可再次提交。
+      parameters:
+      - description: 申请 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 撤回我的加入申请
+      tags:
+      - 空间申请
+  /tenant-join-requests/inbox:
+    get:
+      description: 聚合我作为 Owner/admin 的所有空间的 pending 加入申请，收件箱数据源。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 审批人收件箱
+      tags:
+      - 空间申请
+  /tenant-join-requests/mine:
+    get:
+      description: 列出我发出的加入申请（默认仅 pending，include_terminal=true 附带历史）。
+      parameters:
+      - description: 是否包含终止态行
+        in: query
+        name: include_terminal
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 我的加入申请列表
+      tags:
+      - 空间申请
+  /tenant-join-requests/pending-count:
+    get:
+      description: 返回我作为 Owner/admin 的所有空间的 pending 申请数，供铃铛角标轮询。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 待审申请计数
+      tags:
+      - 空间申请
   /tenants:
     get:
       consumes:
@@ -30225,6 +30364,86 @@ paths:
       summary: 生成共享邀请链接
       tags:
       - 空间邀请
+  /tenants/{id}/join-requests:
+    get:
+      description: 按空间列出待审/历史加入申请（管理页查历史用；审批动作在收件箱）。
+      parameters:
+      - description: 空间 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 是否包含终止态行
+        in: query
+        name: include_terminal
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 列出空间的加入申请
+      tags:
+      - 空间申请
+  /tenants/{id}/join-requests/{req_id}/accept:
+    post:
+      description: Owner/admin 同意申请：申请转为 accepted 并同流创建 viewer 成员行。
+      parameters:
+      - description: 空间 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 申请 ID
+        in: path
+        name: req_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 同意加入申请
+      tags:
+      - 空间申请
+  /tenants/{id}/join-requests/{req_id}/decline:
+    post:
+      description: Owner/admin 拒绝申请（pending -> declined）。申请人可再次提交。
+      parameters:
+      - description: 空间 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 申请 ID
+        in: path
+        name: req_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 拒绝加入申请
+      tags:
+      - 空间申请
   /tenants/{id}/leave:
     post:
       description: 调用方主动退出当前空间。等价于以自己的 user_id 调 RemoveMember，
@@ -30621,6 +30840,37 @@ paths:
       summary: 获取空间网络搜索配置
       tags:
       - 空间管理
+  /tenants/public:
+    get:
+      description: 分页列出 is_public 空间，keyword 可选按名称/描述过滤。仅返回可公开的元数据（id/名称/描述/成员数），用于"申请加入空间"目录页。
+      parameters:
+      - description: 按名称/描述过滤
+        in: query
+        name: keyword
+        type: string
+      - default: 1
+        description: 页码（从 1 起）
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: 每页数量
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: 公开空间列表
+      tags:
+      - 空间申请
   /tenants/search:
     get:
       consumes:

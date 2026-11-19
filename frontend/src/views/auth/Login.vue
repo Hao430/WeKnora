@@ -373,6 +373,7 @@ import {
 import { getDingTalkConfig, exchangeDingTalkCode, dingTalkLoginURL } from '@/api/auth/dingtalk'
 import { isDingTalkContainer, requestDingTalkAuthCode } from '@/utils/dingtalk'
 import { useAuthStore } from '@/stores/auth'
+import { normalizeMainLocale, setI18nLanguage } from '@/i18n'
 import { useI18n } from 'vue-i18n'
 import { getApiBaseUrl } from '@/utils/api-base'
 
@@ -392,7 +393,7 @@ const { formatRole, roleIcon } = useRoleLabel()
 const modules = [Autoplay, EffectFade, Pagination]
 
 // Carousel slides data
-const slides = [
+const slides = computed(() => [
   {
     image: loginSlide2,
     title: t('platform.carousel.hybridSearchTitle'),
@@ -408,7 +409,7 @@ const slides = [
     title: t('platform.carousel.wikiTitle'),
     description: t('platform.carousel.wikiDesc')
   }
-]
+])
 
 // Form references
 const formRef = ref()
@@ -540,11 +541,18 @@ const toggleLanguageMenu = () => {
 }
 
 // Select language
-const selectLanguage = (lang: string) => {
-  locale.value = lang
-  localStorage.setItem('locale', lang)
+const selectLanguage = async (lang: string) => {
   showLanguageMenu.value = false
-  MessagePlugin.success(t('language.languageSaved'))
+  const requested = normalizeMainLocale(lang)
+  try {
+    const applied = await setI18nLanguage(requested)
+    if (applied === requested) {
+      MessagePlugin.success(t('language.languageSaved'))
+    }
+  } catch (err) {
+    console.error('[WeKnora] Failed to switch language:', err)
+    MessagePlugin.error(t('common.failed'))
+  }
 }
 
 // Close language menu when clicking outside
