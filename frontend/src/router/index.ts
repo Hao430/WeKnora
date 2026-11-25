@@ -28,6 +28,7 @@ function isLiteSpaDefaultEntry(to: RouteLocationNormalized) {
     to.path === '/' ||
     to.path === '/platform' ||
     to.path === '/platform/knowledge-bases' ||
+    to.path === '/platform/creatChat' ||
     to.name === 'knowledgeBaseList'
   )
 }
@@ -52,7 +53,7 @@ const router = createRouter({
   routes: [
     {
       path: "/",
-      redirect: "/platform/knowledge-bases",
+      redirect: "/platform/creatChat",
     },
     {
       path: "/login",
